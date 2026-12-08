@@ -65,7 +65,7 @@ public class SportsRuParser {
 
             if (players.isEmpty()) return "❌ Состав не найден.";
 
-            StringBuilder sb = new StringBuilder("👥 Состав Барселоны (Sports.ru):\n\n");
+            StringBuilder sb = new StringBuilder("👥 Состав Барселоны:\n\n");
             for (Player p : players) {
                 sb.append(String.format("%s. %s (%s)\n", p.number, p.name, p.position));
             }

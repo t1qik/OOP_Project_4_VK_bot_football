@@ -20,11 +20,8 @@ public class BarcelonaApiClient {
         this.mapper = new ObjectMapper();
     }
 
-    // 1. ПОЛУЧЕНИЕ МАТЧЕЙ (3 будущих + 5 прошлых)
     public String getMatches() {
         try {
-            // Запрашиваем ВСЕ матчи (лимит 50, чтобы точно хватило)
-            // Параметр status API игнорирует, поэтому фильтруем вручную
             String json = restClient.get()
                     .uri(BASE_URL + "/api/calendar?limit=50")
                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
@@ -104,8 +101,6 @@ public class BarcelonaApiClient {
         return result;
     }
 
-    // 2. ПОЛУЧЕНИЕ СОСТАВА (Бонус! У Barça API есть эндпоинт /api/squad)
-    // Если захотите заменить парсинг состава на API, используйте этот метод
     public String getSquad() {
         try {
             String json = restClient.get()
@@ -138,5 +133,50 @@ public class BarcelonaApiClient {
             return message.substring(0, MAX_LENGTH - 3) + "...";
         }
         return message;
+    }
+
+    public String getStandings() {
+        try {
+            String json = restClient.get()
+                    .uri(BASE_URL + "/api/standings")
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+                    .retrieve()
+                    .body(String.class);
+
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(json);
+            JsonNode data = root.path("data");
+
+            if (!data.isArray() || data.isEmpty()) {
+                return "⚠️ Не удалось загрузить турнирную таблицу.";
+            }
+
+            StringBuilder sb = new StringBuilder("🏆 Турнирная таблица Ла Лиги:\n\n");
+
+            sb.append(String.format("%-2s %-20s %-3s %-3s %-3s %-3s %s\n",
+                    "#", "Команда", "И", "В", "Н", "П", "Очки"));
+            sb.append("--------------------------------------------------\n");
+
+            for (JsonNode team : data) {
+                int position = team.path("position").asInt();
+                String teamName = team.path("team").asText("—");
+                int played = team.path("played").asInt();
+                int won = team.path("won").asInt();
+                int drawn = team.path("drawn").asInt();
+                int lost = team.path("lost").asInt();
+                int points = team.path("points").asInt();
+
+                String prefix = teamName.contains("Barcelona") ? "⭐ " : "  ";
+
+                sb.append(String.format("%s%-2d %-20s %-3d %-3d %-3d %-3d %d\n",
+                        prefix, position, teamName, played, won, drawn, lost, points));
+            }
+
+            return truncateMessage(sb.toString());
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            return "❌ Ошибка при загрузке таблицы: " + e.getMessage();
+        }
     }
 }
