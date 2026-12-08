@@ -4,6 +4,7 @@ import com.vk.api.sdk.client.VkApiClient;
 import com.vk.api.sdk.client.actors.GroupActor;
 import com.vk.api.sdk.exceptions.ApiException;
 import com.vk.api.sdk.exceptions.ClientException;
+import com.vkbot.VK_bot_football.client.BarcelonaApiClient;
 import com.vkbot.VK_bot_football.client.SportsRuParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,14 +16,18 @@ import java.util.concurrent.ThreadLocalRandom;
 public class BotService {
 
     private static final Logger log = LoggerFactory.getLogger(BotService.class);
+
     private final VkApiClient vk;
     private final GroupActor group;
-    private final SportsRuParser parser;
+    private final BarcelonaApiClient apiClient;
+    private final SportsRuParser sportsRuParser; // Наш парсер Sports.ru
 
-    public BotService(VkApiClient vk, GroupActor group, SportsRuParser parser) {
+    // Внедряем ОБА клиента
+    public BotService(VkApiClient vk, GroupActor group, BarcelonaApiClient apiClient, SportsRuParser sportsRuParser) {
         this.vk = vk;
         this.group = group;
-        this.parser = parser;
+        this.apiClient = apiClient;
+        this.sportsRuParser = sportsRuParser;
     }
 
     public void handleMessage(long fromId, long peerId, String text) {
@@ -49,19 +54,28 @@ public class BotService {
         String lower = text.trim().toLowerCase();
 
         if (lower.equals("привет") || lower.equals("/start") || lower.equals("начать")) {
-            return "Привет! Я футбольный бот ⚽\nДоступные команды:\n" +
-                    "👥 «состав» — текущий состав Барселоны\n" +
-                    "📅 «матчи» — 3 будущих и 5 прошлых матчей";
-        }
-
-        if (lower.equals("состав")) {
-            return parser.getSquad();
+            return "Привет! Я футбольный бот, помогу тебе узнать о команде Barcelona ⚽\nДоступные команды:\n" +
+                    "👥 «состав» — полный состав команды\n" +
+                    "📅 «матчи» — 3 будущих и 5 прошлых матчей\n" +
+                    "🔄 «состав апи» — резервный состав без номеров (если сайт недоступен)\n" +
+                    "Данные были взяты с ресурса Sports.ru";
         }
 
         if (lower.equals("матчи")) {
-            return parser.getMatches();
+            // Берем матчи из надежного API
+            return apiClient.getMatches();
         }
 
-        return "Неизвестная команда. Попробуй «состав» или «матчи».";
+        if (lower.equals("состав")) {
+            // Берем состав с сайта Sports.ru (там есть номера)
+            return sportsRuParser.getSquad();
+        }
+
+        if (lower.equals("состав апи")) {
+            // Резервный вариант состава через API
+            return apiClient.getSquad();
+        }
+
+        return "Неизвестная команда. Попробуй «/start» или «начать».";
     }
 }

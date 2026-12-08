@@ -1,12 +1,13 @@
 package com.vkbot.VK_bot_football.client;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 import org.springframework.stereotype.Component;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -22,77 +23,77 @@ public class SportsRuParser {
                     .timeout(10000)
                     .get();
 
-            // ВАЖНО: Селектор "table tr" может потребовать уточнения (например, "table.squad-table tr")
-            Elements rows = doc.select("table tr");
-            if (rows.isEmpty()) return "Не удалось найти таблицу состава.";
+            // 1. Получаем имена и амплуа через JSON-LD
+            Elements scripts = doc.select("script[type=application/ld+json]");
+            ObjectMapper mapper = new ObjectMapper();
+            List<Player> players = new ArrayList<>();
 
-            StringBuilder sb = new StringBuilder("👥 Текущий состав Барселоны:\n\n");
-            int count = 0;
-
-            for (Element row : rows) {
-                Elements cells = row.select("td");
-                if (cells.size() >= 3) {
-                    String number = cells.get(0).text();
-                    String name = cells.get(1).text();
-                    String position = cells.get(2).text();
-
-                    if (number.matches("\\d+")) { // Проверка, что в первой ячейке число (номер игрока)
-                        sb.append(String.format("%s. %s (%s)\n", number, name, position));
-                        count++;
+            for (Element script : scripts) {
+                String json = script.data();
+                if (json.contains("\"SportsTeam\"")) {
+                    JsonNode root = mapper.readTree(json);
+                    JsonNode athletes = root.get("athlete");
+                    if (athletes != null && athletes.isArray()) {
+                        for (JsonNode athlete : athletes) {
+                            String name = athlete.has("name") ? athlete.get("name").asText().trim() : "Неизвестно";
+                            String position = athlete.has("jobTitle") ? athlete.get("jobTitle").asText() : "—";
+                            players.add(new Player(name, position, "—"));
+                        }
                     }
                 }
-                if (count >= 15) break;
             }
-            return count > 0 ? sb.toString() : "Данные о составе не найдены. Возможно, изменился дизайн сайта.";
-        } catch (IOException e) {
-            return "Ошибка при загрузке состава: " + e.getMessage();
+
+            // 2. Ищем номера в HTML-таблице
+            Elements rows = doc.select("table tr");
+            for (Element row : rows) {
+                Elements cells = row.select("td");
+                if (cells.size() >= 2) {
+                    String numberStr = cells.get(0).text().trim();
+                    String nameStr = cells.get(1).text().trim();
+
+                    if (numberStr.matches("\\d+")) {
+                        for (Player p : players) {
+                            // Сравниваем имена (убираем лишние пробелы и приводим к нижнему регистру)
+                            if (p.name.equalsIgnoreCase(nameStr) || p.name.toLowerCase().contains(nameStr.toLowerCase())) {
+                                p.number = numberStr;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (players.isEmpty()) return "❌ Состав не найден.";
+
+            StringBuilder sb = new StringBuilder("👥 Состав Барселоны (Sports.ru):\n\n");
+            for (Player p : players) {
+                sb.append(String.format("%s. %s (%s)\n", p.number, p.name, p.position));
+            }
+            return truncateMessage(sb.toString());
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            return "❌ Ошибка при загрузке состава со Sports.ru: " + e.getMessage() + "\nПопробуйте команду «состав апи».";
         }
     }
 
-    public String getMatches() {
-        try {
-            Document doc = Jsoup.connect("https://www.sports.ru/football/club/barcelona/calendar/")
-                    .userAgent(USER_AGENT)
-                    .timeout(10000)
-                    .get();
+    private String truncateMessage(String message) {
+        int MAX_LENGTH = 4000;
+        if (message.length() > MAX_LENGTH) {
+            return message.substring(0, MAX_LENGTH - 3) + "...";
+        }
+        return message;
+    }
 
-            Elements rows = doc.select("table tr");
-            if (rows.isEmpty()) return "Не удалось найти таблицу матчей.";
+    private static class Player {
+        String name;
+        String position;
+        String number;
 
-            List<String> pastMatches = new ArrayList<>();
-            List<String> futureMatches = new ArrayList<>();
-
-            for (Element row : rows) {
-                Elements cells = row.select("td");
-                if (cells.size() >= 4) {
-                    String date = cells.get(0).text();
-                    String opponent = cells.get(2).text();
-                    String result = cells.get(3).text();
-
-                    if (result.contains("превью") || result.equals("–")) {
-                        futureMatches.add(String.format("🔜 %s — %s", date, opponent));
-                    } else if (result.contains(":")) {
-                        pastMatches.add(String.format("✅ %s — %s (%s)", date, opponent, result));
-                    }
-                }
-            }
-
-            StringBuilder sb = new StringBuilder("📅 Матчи Барселоны:\n\n");
-
-            sb.append("🔜 Ближайшие матчи:\n");
-            for (int i = 0; i < Math.min(3, futureMatches.size()); i++) {
-                sb.append(futureMatches.get(i)).append("\n");
-            }
-
-            sb.append("\n✅ Последние результаты:\n");
-            int start = Math.max(0, pastMatches.size() - 5);
-            for (int i = start; i < pastMatches.size(); i++) {
-                sb.append(pastMatches.get(i)).append("\n");
-            }
-
-            return sb.toString();
-        } catch (IOException e) {
-            return "Ошибка при загрузке матчей: " + e.getMessage();
+        Player(String name, String position, String number) {
+            this.name = name;
+            this.position = position;
+            this.number = number;
         }
     }
 }
